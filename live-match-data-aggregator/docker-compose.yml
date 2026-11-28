@@ -1,0 +1,57 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: match-aggregator-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-rootpassword}
+      MYSQL_DATABASE: ${DB_NAME:-match_aggregator}
+    ports:
+      - "${DB_PORT:-3306}:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${DB_PASSWORD:-rootpassword}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  provider-b:
+    build: .
+    container_name: match-aggregator-provider-b
+    restart: unless-stopped
+    environment:
+      PROVIDER_B_PORT: 4002
+    ports:
+      - "${PROVIDER_B_PORT:-4002}:4002"
+    command: ["node", "dist/mocks/provider-b.js"]
+
+  aggregator:
+    build: .
+    container_name: match-aggregator-app
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      provider-b:
+        condition: service_started
+    environment:
+      PORT: 3000
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-match_aggregator}
+      DB_USER: ${DB_USER:-root}
+      DB_PASSWORD: ${DB_PASSWORD:-rootpassword}
+      TEST_DB_NAME: ${TEST_DB_NAME:-match_aggregator_test}
+      PROVIDER_A_WEBHOOK_URL: http://localhost:3000/webhooks/provider-a
+      PROVIDER_B_BASE_URL: http://provider-b:4002
+      PROVIDER_B_PORT: 4002
+      POLL_INTERVAL_MS: ${POLL_INTERVAL_MS:-5000}
+      PROVIDER_TIMEOUT_MS: ${PROVIDER_TIMEOUT_MS:-3000}
+      PRIMARY_PROVIDER: ${PRIMARY_PROVIDER:-provider-a}
+    ports:
+      - "${PORT:-3000}:3000"
+    command: ["sh", "-c", "npm run db:migrate && npm run db:seed && npm start"]
+
+volumes:
+  mysql_data:
